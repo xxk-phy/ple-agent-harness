@@ -1,16 +1,16 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-30T09:18:01Z",
+  "created": "2026-12-30T15:02:48Z",
   "harness": {
     "name": "xxk-engineer-opus",
     "model_api": "google-cloud/claude-opus-5-5",
-    "tree": "656f7229d220b14141ce1747f5b0d9c33996ed6975b140b6337ac9e0866c97f2",
+    "tree": "6abe4b4d8c542a55a93f496e85485862db4c6ccf120790a2d4817402136ac23e",
     "files": {
       ".gitignore": "100644 e8b2b095b1dd3217a34ac297eb10cef3df71e833",
       "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
-      "README.md": "100644 cc40215a035776cbadcabac0452e2e5fbf3a2f20",
-      "harness.py": "100644 ae75dd22ca412f4edcd194e49415e7650a31ef09",
+      "README.md": "100644 56bc9fa8c19514ecd80271e3f2678a358d96890d",
+      "harness.py": "100644 5566d85a1a49dec567a6b59933b41d6993a5fddd",
       "package-lock.json": "100644 5dba6d2880e4966fca650af70db1c7345d14d20b",
       "package.json": "100644 701346d5e2e0f3fe4eee265d535319c0b8f634c5",
       "requirements.txt": "100644 7bc03d775075fc452cc88d8aa6292087dd8eec65",
@@ -19,11 +19,11 @@
       "task-tools.ts": "100644 f0f8e7043d3d4c56e8c473b6af0686145706811b",
       "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
       "writeup/fig1_architecture.png": "100755 5fc6bb973e4e10756e0d9b78c77f793223f3d455",
-      "writeup/fig2_score_cost.png": "100755 1e42cd87d501fb75a01b2c4479e9d03b4e7f4018",
+      "writeup/fig2_score_cost.png": "100755 8a77fc34647251a915a60312c7762ba373fdd0e3",
       "writeup/fig3_failure_analysis.png": "100755 0e335cbb058d5bee1df7dd3727df269364cd693f",
-      "writeup/writeup.md": "100755 9ef6da91e183f4800f69b8a56113f1703c2c9c66"
+      "writeup/writeup.md": "100755 aa08636968ddce9707ddbe02c109e0ce39877bc4"
     },
-    "commit": "f76a0d33ba61e1bf464e9563bfd04263e470acb3",
+    "commit": "e6c46bc61b8960ff076032ecb304c0495bb7e5fb",
     "dirty": true
   },
   "tasks": {
@@ -165,17 +165,31 @@
       "deleted": [],
       "skipped": []
     },
-    "heat-rejection-life-cycle-cost": {
-      "run": "v6-heat",
-      "trial": "heat-rejection-life-cycle-cost__3YTkgU3",
+    "frame-extension-method": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "v7-frame-extension-method",
+      "trial": "frame-extension-method__neURbu8",
       "ended": "ok",
-      "reward": 0.092857,
-      "tree": "656f7229d220b14141ce1747f5b0d9c33996ed6975b140b6337ac9e0866c97f2",
+      "reward": 0.1424,
+      "tree": "6abe4b4d8c542a55a93f496e85485862db4c6ccf120790a2d4817402136ac23e",
+      "files": {
+        "filesystem/field_eng__constructability_4d__blind/output/submission.zip": "48c5a9130807266d6f50543d478f5441d4cef79f"
+      },
+      "final_message": "0caf518a848a254482f166a082fd5066143c1718",
+      "deleted": [],
+      "skipped": []
+    },
+    "heat-rejection-life-cycle-cost": {
+      "run": "v7-heat-rejection-life-cycle-cost",
+      "trial": "heat-rejection-life-cycle-cost__iyaoyWp",
+      "ended": "ok",
+      "reward": 0.128571,
+      "tree": "6abe4b4d8c542a55a93f496e85485862db4c6ccf120790a2d4817402136ac23e",
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
-        "filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip": "f73b6dbf1842e564c288fed1cf57f6d3487aac59"
+        "filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip": "aabe0da9a0f1ec2d0f2ea60a4504526366398052"
       },
-      "final_message": "0946d4f84a66aab3112bce8bbe584903036965e5",
+      "final_message": "cc8742dd00474a54acceb0dce57deea02e94566a",
       "deleted": [],
       "skipped": []
     }

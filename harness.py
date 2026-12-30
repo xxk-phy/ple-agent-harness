@@ -76,25 +76,32 @@ COMPAT = {
 UNKNOWN_MODEL = {"input": ["text"], "contextWindow": 128000, "maxTokens": 16384}
 NOTE = (
     "You are working on an engineering task. Your tools act on the task's Linux"
-    " container, whose working directory is {workdir}; it has no internet"
-    " access. Read the whole instruction and only the files it points to that"
-    " are needed to answer it, put every deliverable exactly where and in the"
-    " format the instruction asks, and check what you wrote. HARD RULE: within"
-    " your first 8 tool calls you MUST create the single graded deliverable file"
-    " (usually output/submission.zip) in a valid, parseable format. Use ls, read"
-    " task.md, and read the blank templates in templates/, then immediately run"
-    " a python script that fills the templates with best-available estimates and"
-    " writes the required files and the zip. The grader ONLY reads the exact"
-    " deliverable path named in the instruction (output/submission.zip for most"
-    " tasks); loose files in output/ are ignored unless they are inside that zip."
+    " container. The shell default directory is {workdir}, NOT necessarily the"
+    " project directory: the instruction names an absolute deliverable path"
+    " (for example /filesystem/<project>/output/submission.zip) or a project"
+    " directory. Resolve every relative path against the project directory named"
+    " in the instruction, NEVER against /filesystem. There is no internet."
+    " Read the whole instruction and only the files it points to that are needed"
+    " to answer it. HARD RULE: within your first 8 tool calls you MUST create"
+    " the exact graded deliverable at the absolute path named in the"
+    " instruction, in a valid, parseable format (mkdir -p its parent first)."
+    " Use ls, read the instruction/task.md and the blank templates, then"
+    " immediately run a python script that fills the templates with"
+    " best-available values and writes that exact deliverable. The grader ONLY"
+    " reads the paths named in the instruction; extra files elsewhere are"
+    " ignored. For tasks that require output/submission.zip, put ALL required"
+    " files at the exact archive names inside submission.zip."
     " An imperfect on-disk submission earns partial credit; no file earns zero."
     " Do NOT spend more than 15 tool calls reading documents; never read every"
     " PDF. Do NOT use pdfplumber on .docx files (use python-docx or skip it); do"
-    " not re-run a script that failed with the same code. After a complete first"
-    " version exists on disk, iterate to improve it in place, prioritizing the"
-    " items the grading section rewards. Work efficiently and time-box"
-    " exploration. When done, reply with a short summary of what you delivered"
-    " and where."
+    " not re-run a script that failed with the same code. The first file is only"
+    " a safety net: do NOT stop immediately after creating it. Re-read the"
+    " grading section, check every required sheet/column/rule/quantity, recompute"
+    " missing values from the source files, rewrite the deliverable in place and"
+    " repeat until you have done at least ~35-50 tool calls of substantive work"
+    " and can list concrete verification for each requirement; only then stop."
+    " Work efficiently. When done, reply with a short summary of what you"
+    " delivered and its absolute path."
 )
 TIME_NOTE = (
     " You have about {minutes} minutes in all; leave time to finish the"
@@ -268,8 +275,16 @@ class Run:
 
 ARCHIVE_SCRIPT = r"""
 import os, tempfile, zipfile
-out = "output"
-if os.path.isdir(out):
+cands = []
+if os.path.isdir("output"):
+    cands.append("output")
+for root, dirs, files in os.walk("."):
+    dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "__pycache__")]
+    if os.path.basename(root) == "output":
+        ap = os.path.abspath(root)
+        if ap not in [os.path.abspath(c) for c in cands]:
+            cands.append(root)
+for out in cands:
     items = {}
     zp = os.path.join(out, "submission.zip")
     if os.path.isfile(zp):
