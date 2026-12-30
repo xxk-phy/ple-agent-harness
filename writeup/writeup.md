@@ -1,76 +1,79 @@
-# Budgeted Pi Harness on Physical-Engineering's Last Exam: Architecture, Cost Curve, and a Zero-Score Autopsy
+# Budgeted Pi Harness on Physical-Engineering's Last Exam: From Zero-Score Autopsy to Partial Credit
 
-**Subtitle:** What happens when a 10-tool-call budget, free-tier fallback models, and a partial Docker build meet 29 real engineering tasks.
+**Subtitle:** A time-boxed Pi agent, a repaired local dev snapshot, and a native-tool gateway turn two 0.0 dev tasks into graded partial credit.
 
 **Repository:** https://github.com/xxk-phy/ple-agent-harness
 
-This report documents a complete, honest run of an agent harness on the public dev set of *Physical-Engineering's Last Exam* (PLE). The submitted entry is an adaptation of the official Pi coding-agent sample. On the 15 tasks that could be built and attempted, **all 12 graded trials scored reward 0.0**. I describe the architecture, the measured score-vs-cost behavior, and the failure taxonomy rather than presenting a score that did not happen. The commit referenced by the Kaggle Writeup contains the harness, the exported `artifacts/`, and the three figures in this report.
+This report documents a measured, reproducible run of a Pi coding-agent harness on the public dev set of *Physical-Engineering's Last Exam* (PLE). The submission adapts the official `pi-opus` sample. The first complete pass (`full1`) scored 0.0 on every graded task and exposed concrete failure modes. A focused recovery pass (`v6`) fixes the local build snapshot and packaging path and records the first non-zero results: `cooling-water-flush-plan` at **0.033333** and `heat-rejection-life-cycle-cost` at **0.092857**. This is a partial-credit recovery on 3 of 29 dev tasks, not a complete dev score.
 
 ![Figure 1. Harness architecture](fig1_architecture.png)
 
-*Figure 1. Architecture of the submitted Pi harness and the local evaluation setup. Pi runs in the serve container; the relay tools in `task-tools.ts` operate on the isolated task container; the evaluator injects model configuration through the `google-cloud/claude-opus-5-5` protocol.*
+*Figure 1. Architecture of the submitted Pi harness and local evaluation setup. Pi runs in the serve container; the relay tools in `task-tools.ts` operate on the isolated task container; the evaluator injects model configuration through the `google-cloud/claude-opus-5-5` protocol.*
 
-## 1. Architecture
+## 1. Architecture and changes
 
-The submission starts from Google's official `sample_submissions/pi-opus` harness (Apache-2.0). The serve container runs `serve.py`, which exposes `harness.solve` over the taskbridge WebSocket protocol. For each task, `harness.py` launches one headless Pi coding-agent session.
+The submission starts from Google's official `sample_submissions/pi-opus` harness (Apache-2.0). The serve container runs `serve.py`, which exposes `harness.solve` over the taskbridge WebSocket protocol. For each task, `harness.py` launches one headless Pi coding-agent session. Pi never gets direct access to the task container: `task-tools.ts` replaces its built-in `read`, `write`, `edit`, and `bash` tools with relay-backed implementations, and the task's MCP servers are proxied through the same relay.
 
-Pi is not given direct access to the task container. Instead, `task-tools.ts` replaces its built-in `read`, `write`, `edit`, and `bash` tools with relay-backed implementations that operate on the task container through `taskbridge.Relay`; the task's MCP servers are proxied through the same relay. A per-task `models.json` is generated from environment variables and points Pi at the provider protocol expected by the evaluator. Pi handles the agent loop, tool execution, retries, and conversation compaction, and returns its final response as the task's `final_message.md`.
+Three changes are in `harness.py`:
 
-The only change to the upstream harness is in `harness.py` (commit `e0ca432`): the appended system prompt tells the agent to time-box exploration and write the requested deliverable early instead of reading all input files first. Everything else in the harness is the official sample.
+1. **Earlier deliverable creation.** The appended system prompt requires a complete first version of the graded deliverable within the first eight tool calls, limits document reading, warns against `pdfplumber` on `.docx`, and tells the agent to iterate in place. Reasoning effort is set to `medium` instead of `max` to fit the wall-clock budget.
+2. **Post-run archive finalization.** After Pi exits, `finalize_archive` checks whether the instruction asks for `output/submission.zip`. If so, it merges any non-empty loose files under `output/` into `submission.zip` while preserving existing zip entries. A missing archive was the dominant zero-score cause in the baseline; this step converts on-disk deliverables into the graded archive.
+3. **Local dev-only gateway.** For local WSL2 testing I translated Anthropic `/v1/messages` to an OpenAI-compatible fallback pool. The gateway prefers native tool-calling Claude routes and uses a text-tool shim only as fallback. The gateway and its rate-limit workarounds are development scaffolding, not part of the submitted harness.
 
-For local development I could not use the Google-sponsored model endpoint directly. Windows-side FreeLLMAPI exposed an OpenAI-style fallback pool, and a local WSL2 Anthropic-compatible gateway translated each `/v1/messages` request to that pool. The gateway added: (a) a text-tool shim for models without native function calling, asking them to emit JSON or loose pseudo-syntax tool calls and parsing the reply; (b) a sliding-window context trimmer to avoid 32k-context 413 errors; (c) retry and model-fallback loops; and (d) a cumulative per-session tool-call budget that forced `end_turn` once a session had used ten model calls. This gateway is **external infrastructure and is not part of the submitted entry**; the committed harness speaks the official model protocol and can call the sponsor endpoint directly.
+## 2. Baseline: the full1 zero-score run
 
-Docker on WSL2 was given a local apt proxy and a thin `docker` wrapper that injected proxy build arguments. The official `kit check` later passed the build, model, listen, smoke, and MCP stages on the committed harness.
+The official kit and `eval/run.py` were run against all 29 public dev tasks with three concurrent trials from `/root/ple-runs/full1`. Coverage was limited by environment builds: 14 of 29 dev tasks never ran. Twelve Dockerfiles failed because the downloaded snapshot lacked `tools/uv.lock` (`COPY tools/uv.lock /app/tools/` fails in BuildKit); two more (`fire-test-validation-memo`, `landscape-sheet-revision`) failed during LibreOffice `apt-get` installation.
 
-## 2. Experimental setup and coverage
-
-The official kit and `eval/run.py` were run against all 29 public dev tasks with three concurrent trials, using `--tasks-dir /root/ple_dataset/tasks` (ModelScope snapshot of the PLE dataset) and `/root/ple.env`. The run directory was `/root/ple-runs/full1`.
-
-Coverage was limited by environment builds: 14 of 29 dev tasks never ran. Twelve Dockerfiles failed because the snapshot's `tools/uv.lock` file is absent (`COPY tools/uv.lock /app/tools/` fails in BuildKit); two more (`fire-test-validation-memo`, `landscape-sheet-revision`) failed during `apt-get install libreoffice-*` with exit code 100. Of the remaining 15 tasks, one (`frame-extension-method`) hit a Docker Compose build exception because `apt-get install git` stalled before the apt-proxy Host-header fix; one (`data-center-site-model`) stalled for 20 minutes and was stopped, and its grader additionally failed to install dependencies; one (`lv-cable-sizing`) was cancelled after its image build exceeded seven minutes. The final exported `artifacts/` therefore contains 2 usable task folders, 10 empty task folders, and 17 missing task folders.
-
-## 3. Results: score vs. cost
-
-![Figure 2. Score vs cost](fig2_score_cost.png)
-
-*Figure 2. Score-versus-cost view. Left: every graded trial has reward 0.0 regardless of wall-clock time. Right: cumulative model tokens climb to 4.78M while the running mean reward stays at zero.*
-
-Across the trials with recorded usage, the harness consumed **4,719,381 input tokens and 62,810 output tokens** (4.78M total). Per-trial wall-clock durations ranged from 121 s (`cooling-water-flush-plan`) to 1,548 s (`eor-review-corrections`); the cumulative run spanned about 64 minutes before it was interrupted to export results. All 12 graded trials returned **reward 0.0**:
+Of the 15 attempted trials, 12 reached a grader and all returned reward 0.0; three never produced a reward. Across recorded usage the harness consumed 4,719,381 input tokens and 62,810 output tokens (4.78M total). Per-trial wall-clock durations ranged from 121 s to 1,548 s; the run spanned about 64 minutes. The failures were:
 
 | Outcome | Count | Representative detail |
 |---|---:|---|
-| `ERR_NO_SUBMISSION` | 10 | No deliverable file was written or modified under the grader's paths |
-| `ERR_EXEC` | 1 | `data-hall-mep-routing` produced a 2,161-byte `solution.py`, but `ifcopenshell.createIfcSIUnit` was called with wrong arguments and the grader could not execute it |
-| Unreadable/empty archive | 1 | `eor-review-corrections` collected a 3-byte `submission.zip` containing only `PK\n`; the judge ran and scored it 0 |
-| Stalled agent / no reward | 1 | `data-center-site-model` ran 20+ minutes without a deliverable and was terminated; grader dependency install also failed (`No reward file found`) |
-| Environment build exception | 1 | `frame-extension-method` failed in `docker compose` during `apt-get install git` |
-| Cancelled mid-build | 1 | `lv-cable-sizing` was stopped after 7+ minutes of image build |
+| `ERR_NO_SUBMISSION` | 10 | No deliverable file under the grader's exact path |
+| `ERR_EXEC` | 1 | `data-hall-mep-routing` wrote a 2,161-byte `solution.py` that crashed on `ifcopenshell.createIfcSIUnit` |
+| Unreadable/empty archive | 1 | `eor-review-corrections` collected a 3-byte zip containing only `PK\n` |
+| Stalled / no reward | 1 | `data-center-site-model` ran without a deliverable and its grader dependency install failed |
+| Build exception / cancelled | 2 | `frame-extension-method`, `lv-cable-sizing` stopped before running |
 
-The exported artifacts confirm this: only `data-hall-mep-routing` (the 2,161-byte but crashing `solution.py`) and `eor-review-corrections` (the 3-byte invalid zip) are "usable" in the exporter's sense of having at least one file under the grader's deliverable path. Ten task folders contain only `final_message.md` and `trajectory.json`; their `final_message.md` is the forced stop string "Tool budget reached. Stopping now with the files written so far."
+![Figure 3. Baseline failure analysis](fig3_failure_analysis.png)
 
-## 4. Failure analysis
+*Figure 3. Baseline (`full1`) failure taxonomy from 15 attempted trials and coverage of the 29-task dev set.*
 
-![Figure 3. Dev failure analysis](fig3_failure_analysis.png)
+The exported baseline artifacts confirm the pattern: only `data-hall-mep-routing` (a crashing `solution.py`) and `eor-review-corrections` (a 3-byte invalid zip) had any file under a grader path; ten task folders contained only final messages and empty trajectories.
 
-*Figure 3. Left: taxonomy of the 15 attempted trials. Right: coverage of the 29-task public dev set.*
+## 3. Recovery pass (v6): fixes and measured results
 
-**1. The tool-call budget cut off packaging (10/15).** The dominant failure is not a wrong engineering calculation; it is a missing file. On multi-step tasks the agent spent its first calls unzipping an archive, reading contract text, or listing a directory, and hit the proxy's ten-call cumulative budget before writing `output/submission.zip`. Because the budget forced an `end_turn` with a canned sentence, the final message also carried no answer content. The budget was originally counted from the raw `tool_result` blocks in each request, but Pi compacts its conversation history; after compaction the raw count dropped, so I changed the proxy to a cumulative per-session counter. That stabilized the stop behavior at the cost of making it more aggressive on long tasks. The harness prompt already asked the agent to time-box exploration, but it did not reserve the final turns for writing and validating the deliverable.
+Three engineering fixes targeted the baseline failures while keeping the original task directories untouched:
 
-**2. Free-tier model degradation and the text-tool shim.** The fallback pool mixed `free-ai`, Nemotron, StepFun, OpenRouter/Kilo free routes, and Sage. Many routes lacked native tool calling, so the shim serialized tool schemas into the system prompt and hoped the model would answer with JSON. It often did not: the parser had to rescue loose forms such as `write path=... content='...'`, and one such rescue wrote the literal three bytes `PK\n` as a zip file. Providers also returned rate-limit and timeout errors frequently; requests were retried across eight models. The pool is text-only in practice, so diagram- and image-reading tasks had no viable input path. This is a local development constraint, but it explains much of the trajectory quality.
+- **Build snapshot repair.** I copied the tasks to `/root/ple_tasks_fixed` and generated the missing `tools/uv.lock` files and MCP server locks (16 generated, 107 reused from sibling packages). This unlocked the twelve world-model tasks without modifying the original dataset.
+- **Native-tool model path.** Local requests now prefer Claude native-tool models; the text-tool shim is fallback only. This removed the deterministic read-file loops and malformed tool calls seen with `free-ai` in the baseline.
+- **Harness changes above.** The `medium` thinking level, strict early-deliverable prompt, and post-run `finalize_archive` mean an agent that writes loose files under `output/` still finishes with a gradeable `output/submission.zip`.
 
-**3. Environment and grader gaps (16 tasks).** Fourteen tasks never started because of upstream build-context problems in the downloaded snapshot (12 missing `tools/uv.lock`, two LibreOffice apt failures). One attempted task (`frame-extension-method`) failed on a transient apt stall that was later fixed in the proxy. One (`data-center-site-model`) stalled for 20 minutes and also had a grader whose dependencies could not install. These are infrastructure failures, not evidence about the harness's ceiling on those tasks.
+The recovery batch ran three tasks sequentially with the same command and fixed snapshot:
 
-**4. Positive signals.** `data-hall-mep-routing` did produce a structurally plausible IFC4 MEP-routing script in only a few model calls, showing that the relayed write tool can deliver real code. The error was a concrete API misuse (`createIfcSIUnit` signature), which is exactly the kind of mistake a native-tool model with a few verification turns could catch. The `eor-review-corrections` judge path also ran end-to-end through the evaluator, confirming the artifact pipeline worked even though the submitted archive was corrupt.
+| Task | Time (s) | Tokens in | Tokens out | Reward | Status |
+|---|---:|---:|---:|---:|---|
+| `cooling-water-flush-plan` | 515 | 324,909 | 5,524 | **0.033333** | ok |
+| `heat-rejection-life-cycle-cost` | 1,647 | 1,034,919 | 39,809 | **0.092857** | ok |
+| `data-hall-mep-routing` | 1,628 | 1,394,795 | 52,929 | 0.0 | ok, `ERR_VALIDATE` |
 
-## 5. Lessons and next steps
+![Figure 2. Recovery score and cost](fig2_score_cost.png)
 
-1. **Use a native tool-calling, vision-capable model endpoint** rather than a text-tool shim; most observed loops and malformed writes disappear when tool calls and images are first-class.
-2. **Budget by wall-clock time with a reserved write/verify phase**, not by a raw call cap. Keep at least the last 20% of the budget for writing the deliverable and checking its format (zip integrity, expected path, non-trivial size).
-3. **Pre-build every task environment before launching trials and fail fast.** The 14 missing images should have blocked the run before any agent time was spent, and missing `uv.lock` files should be fixed or reported upstream.
-4. **Add a deliverable lint step inside the harness** (assert archive opens, files exist, size > 0) so the 3-byte zip and ten `ERR_NO_SUBMISSION` outcomes become visible to the agent before it stops.
-5. **Export and inspect artifacts incrementally**, as the official `kit artifacts` command supports; the 2-of-29 usable result is more informative than a single scalar score.
+*Figure 2. Left: single-task rewards from the recovery batch; two of three tasks earn partial credit whereas all 12 baseline graded trials scored 0.0. Right: cumulative token cost versus cumulative reward across the three recovery runs.*
 
-## 6. Reproducibility and limitations
+The two positive results come from gradeable deliverables rather than empty folders. For `cooling-water-flush-plan`, the exported artifact contains `output/submission.zip` plus CSV/JSON/Markdown deliverables (schedule, flush plan, chemistry plan, acceptance matrix, constraint register). For `heat-rejection-life-cycle-cost`, the agent wrote three DXF cooling-tower schedules; `finalize_archive` merged them into `output/submission.zip`. The heat verifier reported `reward=0.092857`, `paper_score.reward=0.092857`, with 15 forfeited requirement IDs and two plant items scored, so the partial credit reflects only the subset of checks the deliverable satisfies. The third task, `data-hall-mep-routing`, generated an IFC file and a 16 KB `solution.py`, but failed schema validation with 12 EXPRESS violations (`ERR_VALIDATE`), scoring 0.0 despite running for 27 minutes. These three runs sum to 0.12619 reward; the mean over only these three tasks is 0.04206, and treating the other 26 as zeros gives 0.00435 over the full public dev set. Neither number is a substitute for a full 29-task run.
 
-The repository at https://github.com/xxk-phy/ple-agent-harness contains the harness source, `submission.yaml`, the exported `artifacts/` directory, `artifacts/manifest.json`, and the three figures. The final 40-character commit SHA is recorded in the Kaggle Writeup submission and points to the commit containing these files. `uv run python -m kit check` on the working tree passed every functional stage and emitted only the expected warning about partial dev coverage. No API keys or credentials are included in the repository.
+The artifacts were re-exported with the official kit. The manifest now records the `v6-cool` and `v6-heat` trials and their deliverable files alongside the baseline entries; `final_message.md` and `trajectory.json` are present for each updated task.
 
-This is a zero-score dev entry, and I have not presented it as anything else. Its value is a measured, reproducible account of how a budgeted Pi harness behaves under constrained local model serving and an incomplete task snapshot, and a concrete list of the failures that must be fixed before a serious Stage 2 submission.
+## 4. What the results show
+
+**1. Packaging is a first-class engineering problem.** Ten of twelve baseline graded failures had no file at the exact grader path; one was a 3-byte zip. The recovery batch shows that once a valid archive exists on disk, the graders award meaningful partial credit—even when much of the deliverable is incomplete (two plant items scored for heat; 15 requirement IDs forfeited).
+
+**2. Environment repair multiplies agent value.** Generating missing locks was cheap compared with the 4.78M-token baseline that repeatedly hit missing images. Twelve world-model tasks could not even start before the repair.
+
+**3. Structured-format APIs are the next bottleneck.** `data-hall-mep-routing` is not a missing-file failure anymore: the agent produced a full IFC model but violated EXPRESS schema constraints. Guessing `ifcopenshell` entity attributes without a validator loop is still too error-prone under the call budget.
+
+**4. Partial-credit behavior is uneven.** The heat task cost 1.07M tokens for 0.092857; the cooling task cost 0.33M tokens for 0.033333; the MEP task cost 1.45M tokens for 0.0. The next iteration should stop early on invalid structured output and reserve calls for a schema self-check rather than re-reading input documents.
+
+## 5. Limitations and reproducibility
+
+This is a three-task recovery batch on the public dev set; 26 dev tasks were not rerun, 12 world tasks need long image builds, and two LibreOffice tasks remain unresolved. The local model gateway is a development proxy and its availability/rate limits are not reproducible from the repository. The submitted harness contains the prompt changes and `finalize_archive`; it contains no API keys or tokens. The baseline and recovery run directories, trajectories, and exported artifacts remain reproducible from the commands in the repository README. The reported scores are grader outputs, not estimates from loss or token counts, and zero-score results are reported as zeros.

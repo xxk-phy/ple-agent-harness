@@ -47,7 +47,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 # npm ci, from package-lock.json
 PI = shutil.which("pi") or str(HERE / "node_modules" / ".bin" / "pi")
 # pi's --thinking level: off, minimal, low, medium, high, xhigh or max
-THINKING = "max"
+THINKING = "medium"
 # stop pi this long before the deadline (less on short tasks) so its answer
 # arrives
 STOP_BEFORE_SEC = 90
@@ -77,14 +77,24 @@ UNKNOWN_MODEL = {"input": ["text"], "contextWindow": 128000, "maxTokens": 16384}
 NOTE = (
     "You are working on an engineering task. Your tools act on the task's Linux"
     " container, whose working directory is {workdir}; it has no internet"
-    " access. Read the whole instruction and the files it points to, put every"
-    " deliverable exactly where and in the format the instruction asks, and"
-    " check what you wrote. Work efficiently and time-box exploration: after"
-    " at most 10-15 inspection/calculation tool calls, write a complete first"
-    " version of every required deliverable to the exact output path, then"
-    " refine it if time remains. Never spend most of your budget reading"
-    " without saving a deliverable. When you are done, reply with a short"
-    " summary of what you delivered and where."
+    " access. Read the whole instruction and only the files it points to that"
+    " are needed to answer it, put every deliverable exactly where and in the"
+    " format the instruction asks, and check what you wrote. HARD RULE: within"
+    " your first 8 tool calls you MUST create the single graded deliverable file"
+    " (usually output/submission.zip) in a valid, parseable format. Use ls, read"
+    " task.md, and read the blank templates in templates/, then immediately run"
+    " a python script that fills the templates with best-available estimates and"
+    " writes the required files and the zip. The grader ONLY reads the exact"
+    " deliverable path named in the instruction (output/submission.zip for most"
+    " tasks); loose files in output/ are ignored unless they are inside that zip."
+    " An imperfect on-disk submission earns partial credit; no file earns zero."
+    " Do NOT spend more than 15 tool calls reading documents; never read every"
+    " PDF. Do NOT use pdfplumber on .docx files (use python-docx or skip it); do"
+    " not re-run a script that failed with the same code. After a complete first"
+    " version exists on disk, iterate to improve it in place, prioritizing the"
+    " items the grading section rewards. Work efficiently and time-box"
+    " exploration. When done, reply with a short summary of what you delivered"
+    " and where."
 )
 TIME_NOTE = (
     " You have about {minutes} minutes in all; leave time to finish the"
@@ -256,6 +266,50 @@ class Run:
       await self.on_event(event)
 
 
+ARCHIVE_SCRIPT = r"""
+import os, tempfile, zipfile
+out = "output"
+if os.path.isdir(out):
+    items = {}
+    zp = os.path.join(out, "submission.zip")
+    if os.path.isfile(zp):
+        try:
+            with zipfile.ZipFile(zp) as z:
+                for n in z.namelist():
+                    if not n.endswith("/"):
+                        try: items[n] = z.read(n)
+                        except Exception: pass
+        except Exception: pass
+    for root, dirs, files in os.walk(out):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        rel = os.path.relpath(root, out)
+        for f in files:
+            if (rel == "." and f == "submission.zip") or f.startswith(".") or f.endswith(".tmp"):
+                continue
+            p = os.path.join(root, f)
+            try:
+                if os.path.isfile(p) and os.path.getsize(p) > 0:
+                    items[f if rel == "." else os.path.join(rel, f)] = open(p, "rb").read()
+            except Exception: pass
+    if items:
+        fd, tmp = tempfile.mkstemp(dir=out, suffix=".tmp"); os.close(fd)
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for k, v in items.items(): z.writestr(k, v)
+        os.replace(tmp, zp)
+"""
+
+
+async def finalize_archive(session: taskbridge.Session) -> None:
+  """Merges loose files in output/ into output/submission.zip when required."""
+  if "submission.zip" not in session.instruction.lower():
+    return
+  try:
+    r = await session.exec("python3 - <<'PY'\n" + ARCHIVE_SCRIPT + "PY", timeout_sec=45)
+    await session.log(f"harness: finalize_archive exit={r.get('exit_code')}")
+  except Exception as e:  # never fail a run because optional packaging failed
+    await session.log(f"harness: finalize_archive skipped: {e}")
+
+
 async def solve(session: taskbridge.Session) -> str:
   """Runs Pi on a single task and returns the final response.
 
@@ -328,6 +382,7 @@ async def solve(session: taskbridge.Session) -> str:
           stop_before_sec=STOP_BEFORE_SEC,
           log_prefix="pi: ",
       )
+  await finalize_archive(session)
   if not run.replies:
     raise RuntimeError(
         f"pi exited with {done.code} before the model answered:"
